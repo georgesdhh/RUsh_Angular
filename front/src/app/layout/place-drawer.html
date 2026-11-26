@@ -1,0 +1,142 @@
+<div class="w-scrim" (click)="closed.emit()">
+  <aside class="w-drawer" (click)="$event.stopPropagation()" role="dialog" aria-modal="true" [attr.aria-label]="place()?.name">
+    <button class="w-close" type="button" (click)="closed.emit()" aria-label="Fermer">×</button>
+
+    @if (error(); as err) {
+      <p class="w-error" style="margin-top: 50px">{{ err }}</p>
+    } @else if (place(); as p) {
+      <span class="eyebrow-w">{{ kindLabel() }}</span>
+      <h2 class="w-dr-name">{{ p.name }}</h2>
+      <p class="w-dr-addr">
+        <rh-icon name="pin" [size]="13" /> {{ p.address }}
+        @if (p.isOpen === true) { · <span style="color: #22b463">Ouvert</span> }
+        @if (p.isOpen === false) { · <span>Fermé</span> }
+      </p>
+
+      @if (current(); as c) {
+        <div class="w-dr-now">
+          <div>
+            <b>{{ c.waitMinutes !== null ? '~' + c.waitMinutes + ' min' : 'Pas de données' }}</b>
+            <span>{{ c.waitMinutes !== null ? 'd’attente maintenant' : 'personne n’a signalé depuis 45 min' }}</span>
+          </div>
+          <rh-crowd-pill [level]="c.level" [pulse]="true" />
+        </div>
+      }
+
+      @if (p.kind === 'ru' || p.kind === 'cafet' || (crowd()?.curve?.length ?? 0) > 0) {
+        <h4 class="w-dr-h">Affluence aujourd’hui</h4>
+        <div class="w-fc">
+          @for (b of bars(); track b.slot) {
+            <div class="w-fc-col" [class.now]="b.now">
+              <div class="w-fc-bar">
+                <i [style.height.%]="b.occupancy ?? 0" [style.background]="barColor(b.occupancy)" [style.opacity]="b.past ? 0.35 : 1"></i>
+              </div>
+              <span>{{ b.slot }}</span>
+            </div>
+          }
+        </div>
+        @if (bestSlot(); as bs) {
+          <p class="w-fc-tip"><rh-icon name="clock" [size]="14" /><span>Meilleur créneau : <b>{{ bs.label }}</b>, environ {{ bs.wait }} min d’attente.</span></p>
+        } @else if (!crowd()?.curve?.length) {
+          <p class="w-fc-tip">Pas encore assez de signalements pour une prévision.</p>
+        }
+      }
+
+      @if (p.todayMenu; as m) {
+        <h4 class="w-dr-h">Menu du jour</h4>
+        <div class="rh-menu-in">
+          @if (m.starter) { <div class="rh-menu-row"><span class="rh-menu-k">Entrée</span><span>{{ m.starter }}</span></div> }
+          @if (m.main) { <div class="rh-menu-row"><span class="rh-menu-k">Plat</span><span class="rh-menu-plat">{{ m.main }}</span></div> }
+          @if (m.dessert) { <div class="rh-menu-row"><span class="rh-menu-k">Dessert</span><span>{{ m.dessert }}</span></div> }
+        </div>
+      } @else if (p.kind === 'ru' || p.kind === 'cafet') {
+        <h4 class="w-dr-h">Menu du jour</h4>
+        <p class="w-hint">Le menu d’aujourd’hui n’est pas encore publié.</p>
+      }
+
+      <h4 class="w-dr-h">Tu y es ? Signale la file</h4>
+      <div class="w-rep">
+        @for (k of levelKeys; track k) {
+          <button class="w-rep-btn" type="button" [disabled]="reporting() !== null"
+            [style.color]="levels[k].color" [style.border-color]="levels[k].color + '55'" [style.background]="levels[k].color + '14'"
+            (click)="report(k)">
+            <rh-icon [name]="levels[k].icon" [size]="22" />
+            <span>{{ reporting() === k ? 'Envoi…' : levels[k].short }}</span>
+          </button>
+        }
+      </div>
+      <p class="w-dr-fresh">
+        @if (current()?.updatedAt) {
+          Dernier signalement {{ fresh() }}@if (current()?.lastReporter) { par {{ current()?.lastReporter }}} ·
+        }
+        +5 pts par signalement
+      </p>
+
+      @if (p.offers.length) {
+        <h4 class="w-dr-h">Bons plans</h4>
+        <div class="w-stack">
+          @for (o of p.offers; track o.id) {
+            <rh-offer-card [offer]="o" [compact]="true" />
+          }
+        </div>
+      }
+
+      @if (p.openingHours.length) {
+        <h4 class="w-dr-h">Horaires</h4>
+        <div class="w-hours">
+          @for (h of p.openingHours; track $index) {
+            <span [class.today]="h.weekday === todayWeekday()">{{ weekdays[h.weekday] }}</span>
+            <span [class.today]="h.weekday === todayWeekday()">{{ h.opensAt }} – {{ h.closesAt }}</span>
+          }
+        </div>
+      }
+      @if (p.contact.phone || p.contact.website) {
+        <p class="w-hint" style="margin-top: 12px">
+          @if (p.contact.phone) { {{ p.contact.phone }} }
+          @if (p.contact.website) { · <a [href]="p.contact.website" target="_blank" rel="noopener">Site web</a> }
+        </p>
+      }
+
+      <h4 class="w-dr-h">Avis des étudiants</h4>
+      @if (p.rating.count) {
+        <div class="w-rating">
+          <b>{{ p.rating.average }}</b>
+          <span class="w-stars">{{ starsText(p.rating.average ?? 0) }}</span>
+          <span class="w-hint">{{ p.rating.count }} avis</span>
+        </div>
+      }
+      @for (r of reviews(); track r.id) {
+        <div class="w-review">
+          <div class="w-review-top">
+            <span>{{ r.author.name }} <span class="w-stars">{{ starsText(r.rating) }}</span></span>
+            <span class="w-hint">
+              {{ reviewDate(r.createdAt) }}
+              @if (r.isMine) { · <button class="w-linkbtn" type="button" (click)="deleteReview(r)">supprimer</button> }
+            </span>
+          </div>
+          @if (r.comment) { <p>{{ r.comment }}</p> }
+        </div>
+      } @empty {
+        <p class="w-hint">Pas encore d’avis. Le premier gagne +10 pts.</p>
+      }
+      @if (!hasReviewed()) {
+        <form class="w-review-form" (ngSubmit)="sendReview()">
+          <div class="w-stars-in" role="radiogroup" aria-label="Ta note">
+            @for (s of stars; track s) {
+              <button type="button" [class.on]="s <= myRating()" (click)="myRating.set(s)" [attr.aria-label]="s + ' étoiles'">★</button>
+            }
+          </div>
+          <textarea class="w-input" name="comment" maxlength="1000" placeholder="Ton avis (optionnel)"
+            [ngModel]="myComment()" (ngModelChange)="myComment.set($event)"></textarea>
+          <button class="w-btn" type="submit" [disabled]="!myRating() || sendingReview()">
+            {{ sendingReview() ? 'Envoi…' : 'Publier mon avis' }}
+          </button>
+        </form>
+      }
+    } @else {
+      <div class="w-skel" style="margin-top: 50px; height: 60px"></div>
+      <div class="w-skel" style="margin-top: 16px; height: 120px"></div>
+      <div class="w-skel" style="margin-top: 16px; height: 180px"></div>
+    }
+  </aside>
+</div>

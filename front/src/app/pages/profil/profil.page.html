@@ -1,0 +1,120 @@
+@if (profile(); as p) {
+  <div class="w-two w-prof">
+    <div>
+      <div class="w-prof-head">
+        <div class="rh-prof-ava">{{ session.initial() }}</div>
+        <div>
+          <h1 class="w-h1" style="font-size: 36px">{{ session.displayName() }}</h1>
+          <span class="rh-prof-rank"><rh-icon name="zap" [size]="13" /> {{ p.level.name }} · {{ p.points }} pts</span>
+        </div>
+      </div>
+
+      <div class="rh-prof-prog">
+        <div class="rh-prog-top">
+          @if (nextName(); as n) {
+            <span>Vers <b>{{ n }}</b></span><span>{{ p.points }}/{{ p.level.nextAt }}</span>
+          } @else {
+            <span><b>Niveau maximum</b> atteint 🎉</span><span>{{ p.points }} pts</span>
+          }
+        </div>
+        <div class="rh-occ" style="height: 8px; margin: 0"><i [style.width.%]="p.level.progress" style="background: var(--accent)"></i></div>
+      </div>
+
+      <div class="rh-prof-stats">
+        <div class="rh-stat"><div class="rh-stat-n">{{ stats()?.crowdReports ?? '–' }}</div><div class="rh-stat-l">Signalements</div></div>
+        <div class="rh-stat"><div class="rh-stat-n">{{ stats()?.activeDays ?? '–' }}</div><div class="rh-stat-l">Jours actifs</div></div>
+        <div class="rh-stat">
+          <div class="rh-stat-n">{{ stats() ? stats()!.campusRank + 'e' : '–' }}</div>
+          <div class="rh-stat-l">{{ p.campusId ? 'du campus' : 'au général' }}</div>
+        </div>
+      </div>
+
+      @if (p.studentStatus !== 'verified' && p.role !== 'admin') {
+        <div class="rh-card" style="margin-bottom: 14px">
+          <h3 class="w-card-h">Vérifie ton statut étudiant</h3>
+          @if (p.studentStatus === 'pending') {
+            <p class="w-ok">Justificatif reçu, vérification en cours. Tu pourras signaler et donner ton avis dès que c’est validé.</p>
+          } @else {
+            <p class="w-card-sub">
+              Pour signaler l’affluence, donner ton avis et utiliser les bons plans, envoie une photo de ta carte étudiante
+              ou ton certificat de scolarité (JPEG, PNG ou PDF, 5 Mo max). Astuce : avec ton email universitaire, c’est automatique.
+            </p>
+            @if (p.studentStatus === 'rejected') {
+              <p class="w-error" style="margin-bottom: 12px">
+                Ta dernière demande a été refusée{{ verification()?.lastRequest?.note ? ' : ' + verification()?.lastRequest?.note : '.' }}
+              </p>
+            }
+            <label class="w-btn" [style.opacity]="uploading() ? 0.6 : 1">
+              {{ uploading() ? 'Envoi…' : 'Envoyer mon justificatif' }}
+              <input type="file" accept="image/jpeg,image/png,application/pdf" hidden [disabled]="uploading()" (change)="upload($event)" />
+            </label>
+          }
+        </div>
+      }
+
+      <div class="rh-premium">
+        <div class="rh-prem-tag">PASS PREMIUM</div>
+        @if (p.isPremium) {
+          <h3 class="rh-prem-title">Tu es Premium ⚡</h3>
+          <p class="rh-prem-sub">Tous les codes promo des Plans B sont débloqués{{ premiumUntil() ? ' jusqu’au ' + premiumUntil() : '' }}.</p>
+        } @else {
+          <h3 class="rh-prem-title">Débloque tous les codes promo</h3>
+          <p class="rh-prem-sub">Alertes quand ton RU se vide et réductions exclusives chez les Plans B partenaires.</p>
+          <button class="rh-prem-cta" type="button" (click)="premium()">Passer Premium · 1,99 €/an</button>
+        }
+      </div>
+
+      <form class="rh-card w-form" (ngSubmit)="save()">
+        <h3 class="w-card-h">Mes réglages</h3>
+        <label class="w-field">Prénom affiché
+          <input class="w-input" name="displayName" maxlength="60" [ngModel]="displayName()" (ngModelChange)="displayName.set($event)" />
+        </label>
+        <label class="w-field">Mon campus
+          <select class="w-input" name="campusId" [ngModel]="campusId()" (ngModelChange)="campusId.set($event)">
+            <option value="">Choisir…</option>
+            @for (c of campuses(); track c.id) { <option [value]="c.id">{{ c.name }}</option> }
+          </select>
+        </label>
+        <div class="w-field">Mes régimes (filtre des Plans B)
+          <div class="rh-chips">
+            @for (d of dietOptions; track d[0]) {
+              <button class="rh-chip" type="button" [class.on]="diets().includes(d[0])" (click)="toggleDiet(d[0])">{{ d[1] }}</button>
+            }
+          </div>
+        </div>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap">
+          <button class="w-btn" type="submit" [disabled]="saving()">{{ saving() ? 'Enregistrement…' : 'Enregistrer' }}</button>
+          <button class="w-btn ghost" type="button" (click)="logout()">Se déconnecter</button>
+        </div>
+        <p class="w-hint">{{ p.email }}</p>
+      </form>
+    </div>
+
+    <aside class="rh-card w-board">
+      <h3 class="w-board-h">Classement {{ campusName() ? '· ' + campusName() : '' }}</h3>
+      <div class="w-seg sm" style="margin-bottom: 10px; width: fit-content">
+        <button type="button" [class.on]="period() === 'week'" (click)="loadBoard('week')">Semaine</button>
+        <button type="button" [class.on]="period() === 'month'" (click)="loadBoard('month')">Mois</button>
+        <button type="button" [class.on]="period() === 'all'" (click)="loadBoard('all')">Total</button>
+      </div>
+      @for (e of board()?.entries ?? []; track e.userId) {
+        <div class="w-board-row" [class.me]="e.isMe">
+          <span class="w-board-i">{{ e.rank }}</span>
+          <span class="w-board-n">{{ e.isMe ? 'Toi' : e.name }}</span>
+          <span class="w-board-p">{{ e.points }} pts</span>
+        </div>
+      } @empty {
+        <p class="w-hint">Personne n’a encore gagné de points sur cette période. Signale l’affluence pour prendre la tête !</p>
+      }
+    </aside>
+  </div>
+} @else if (session.loading()) {
+  <div class="w-skel" style="height: 120px"></div>
+} @else {
+  <div class="w-empty">
+    <p class="w-error" style="margin-bottom: 14px">
+      Profil introuvable. Vérifie que le back est lancé et que les migrations Supabase sont appliquées.
+    </p>
+    <button class="w-btn ghost" type="button" (click)="session.refresh()">Réessayer</button>
+  </div>
+}

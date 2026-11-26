@@ -1,5 +1,8 @@
 export const environment = {
-  production: true, 
-  supabaseUrl: 'https://ecukkbjdmvuqmtcfbehm.supabase.co',
-  supabaseKey: 'sb_publishable_nC_Z3_MPXgdq0O04wF_4Rg_-fgOYEIh',
+  production: true,
+  /** URL publique de l'API NestJS (à remplacer par l'URL de production) */
+  apiUrl: '/api',
+  supabaseUrl: 'https://eqgglqskivkbgsenktzm.supabase.co',
+  /** Clé publishable : publique par nature, la sécurité repose sur les RLS. */
+  supabaseKey: 'sb_publishable_ApzIK6whezpPmZ1-tfbX7g_4CmfeEdI',
 };
