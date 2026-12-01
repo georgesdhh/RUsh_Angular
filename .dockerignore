@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.angular
+**/.env
+**/coverage
+**/*.tsbuildinfo
+.git
+.claude
+docs
+supabase

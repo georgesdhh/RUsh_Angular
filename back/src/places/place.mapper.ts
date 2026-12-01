@@ -69,7 +69,11 @@ export function toPlaceSummary(row: SearchPlaceRow, photoUrl: (p: string | null)
     coverPhotoUrl: photoUrl(row.cover_photo_path),
     distanceM: row.distance_m,
     walkMinutes: walkMinutes(row.distance_m),
-    crowd: crowdSnapshot(row.occupancy, row.wait_minutes, row.occupancy === null ? null : row.crowd_updated_at),
+    // Lieu fermé : on n'affiche pas d'affluence (un vieux signalement ne veut rien dire).
+    crowd:
+      row.is_open === false
+        ? crowdSnapshot(null, null, null)
+        : crowdSnapshot(row.occupancy, row.wait_minutes, row.occupancy === null ? null : row.crowd_updated_at),
     rating: { average: row.rating_avg === null ? null : Number(row.rating_avg), count: row.rating_count },
     activeOffers: row.active_offers,
     bestDiscount: row.best_discount,

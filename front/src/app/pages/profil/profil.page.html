@@ -29,15 +29,36 @@
         </div>
       </div>
 
+      <div class="pf-links">
+        <a class="rh-card" routerLink="/boutique"><span>🎁</span><b>Boutique</b><small>{{ p.points }} pts à dépenser</small></a>
+        <a class="rh-card" routerLink="/points"><span>📈</span><b>Gagner des points</b><small>Barème et règles</small></a>
+      </div>
+
+      @if (p.role === 'admin') {
+        <a class="rh-card" routerLink="/admin" style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; text-decoration: none; color: inherit">
+          <span><b>Espace admin</b><br /><span class="w-hint">Valider les certificats de scolarité, gérer les comptes</span></span>
+          <span class="w-btn sm">Ouvrir</span>
+        </a>
+      }
+
       @if (p.studentStatus !== 'verified' && p.role !== 'admin') {
         <div class="rh-card" style="margin-bottom: 14px">
           <h3 class="w-card-h">Vérifie ton statut étudiant</h3>
           @if (p.studentStatus === 'pending') {
-            <p class="w-ok">Justificatif reçu, vérification en cours. Tu pourras signaler et donner ton avis dès que c’est validé.</p>
+            <p class="w-ok">
+              Justificatif reçu ✓
+              @if (secondsLeft() !== null) {
+                {{ secondsLeft()! > 0 ? 'Validation automatique dans ' + secondsLeft() + ' s…' : 'Validation en cours…' }}
+              } @else {
+                Vérification en cours.
+              }
+              Tu recevras une notification dès que c’est validé.
+            </p>
           } @else {
             <p class="w-card-sub">
               Pour signaler l’affluence, donner ton avis et utiliser les bons plans, envoie une photo de ta carte étudiante
-              ou ton certificat de scolarité (JPEG, PNG ou PDF, 5 Mo max). Astuce : avec ton email universitaire, c’est automatique.
+              ou ton certificat de scolarité (JPEG, PNG ou PDF, 5 Mo max). Il est validé automatiquement en 1 minute.
+              Astuce : avec ton email universitaire, c’est immédiat.
             </p>
             @if (p.studentStatus === 'rejected') {
               <p class="w-error" style="margin-bottom: 12px">
@@ -57,10 +78,11 @@
         @if (p.isPremium) {
           <h3 class="rh-prem-title">Tu es Premium ⚡</h3>
           <p class="rh-prem-sub">Tous les codes promo des Plans B sont débloqués{{ premiumUntil() ? ' jusqu’au ' + premiumUntil() : '' }}.</p>
+          <a class="rh-prem-cta" routerLink="/premium" style="background: transparent; box-shadow: inset 0 0 0 1.5px var(--accent)">Prolonger mon Pass</a>
         } @else {
           <h3 class="rh-prem-title">Débloque tous les codes promo</h3>
           <p class="rh-prem-sub">Alertes quand ton RU se vide et réductions exclusives chez les Plans B partenaires.</p>
-          <button class="rh-prem-cta" type="button" (click)="premium()">Passer Premium · 1,99 €/an</button>
+          <a class="rh-prem-cta" routerLink="/premium">Passer Premium · dès 0,49 €</a>
         }
       </div>
 
@@ -113,8 +135,11 @@
 } @else {
   <div class="w-empty">
     <p class="w-error" style="margin-bottom: 14px">
-      Profil introuvable. Vérifie que le back est lancé et que les migrations Supabase sont appliquées.
+      {{ session.error() ?? 'Profil introuvable. Vérifie que le back est lancé.' }}
     </p>
-    <button class="w-btn ghost" type="button" (click)="session.refresh()">Réessayer</button>
+    <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap">
+      <button class="w-btn ghost" type="button" (click)="session.refresh()">Réessayer</button>
+      <button class="w-btn" type="button" (click)="logout()">Se reconnecter</button>
+    </div>
   </div>
 }

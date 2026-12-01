@@ -18,7 +18,10 @@ export function toProfile(row: ProfileRow, email?: string | null) {
     premiumUntil: row.premium_until,
     diets: row.diets,
     points: row.points,
-    level: levelFor(row.points),
+    /** Points gagnés mais pas encore dépensables (signalements récents, anti-triche). */
+    pointsPending: row.points_pending ?? 0,
+    pointsEarned: row.points_earned ?? row.points,
+    level: levelFor(row.points_earned ?? row.points),
     createdAt: row.created_at,
   };
 }
@@ -28,6 +31,7 @@ export class MeService {
   constructor(private readonly supabase: SupabaseService) {}
 
   async get(user: AuthUser) {
+    await this.supabase.rpc('release_pending_points', { p_user: user.id });
     const row = unwrapOne(
       await this.supabase.admin.from('profiles').select('*').eq('id', user.id).maybeSingle<ProfileRow>(),
       'PROFILE_NOT_FOUND',

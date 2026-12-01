@@ -1,12 +1,13 @@
-import { ChangeDetectionStrategy, Component, PLATFORM_ID, computed, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, PLATFORM_ID, computed, effect, inject, signal, untracked } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { errorMessage } from '../../core/api/api-error';
 import { RushApiService } from '../../core/api/rush-api.service';
 import type { Campus, Diet, Leaderboard, MeStats, StudentVerificationStatus } from '../../core/api/rush-api.types';
 import { LocationService } from '../../core/geo/location.service';
+import { NotificationsStore } from '../../core/state/notifications.store';
 import { SessionStore } from '../../core/state/session.store';
 import { DIET_LABELS } from '../../core/ui/crowd';
 import { ToastService } from '../../core/ui/toast.service';
@@ -18,7 +19,7 @@ const NEXT_LEVEL_NAMES: Record<number, string> = { 100: 'Éclaireur', 200: 'Habi
 @Component({
   selector: 'rh-profil-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, Icon],
+  imports: [FormsModule, Icon, RouterLink],
   templateUrl: './profil.page.html',
 })
 export class ProfilPage {
@@ -27,6 +28,8 @@ export class ProfilPage {
   private readonly router = inject(Router);
   private readonly location = inject(LocationService);
   protected readonly session = inject(SessionStore);
+  private readonly notifs = inject(NotificationsStore);
+  private readonly now = signal(Date.now());
 
   protected readonly stats = signal<MeStats | null>(null);
   protected readonly board = signal<Leaderboard | null>(null);
@@ -48,6 +51,11 @@ export class ProfilPage {
     return next ? (NEXT_LEVEL_NAMES[next] ?? `${next} pts`) : null;
   });
   protected readonly campusName = computed(() => this.campuses().find((c) => c.id === this.profile()?.campusId)?.name ?? null);
+  /** Secondes restantes avant la validation automatique du justificatif (null si pas de validation auto). */
+  protected readonly secondsLeft = computed(() => {
+    const at = this.verification()?.autoVerifyAt;
+    return at ? Math.max(0, Math.ceil((new Date(at).getTime() - this.now()) / 1000)) : null;
+  });
   protected readonly premiumUntil = computed(() => {
     const d = this.profile()?.premiumUntil;
     return d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' }) : null;
@@ -56,6 +64,17 @@ export class ProfilPage {
   constructor() {
     if (!isPlatformBrowser(inject(PLATFORM_ID))) return;
     void this.loadSide();
+    const tick = setInterval(() => this.now.set(Date.now()), 1000);
+    inject(DestroyRef).onDestroy(() => clearInterval(tick));
+    // Quand le statut passe à « vérifié » (notification reçue), on recharge la carte de vérification.
+    effect(() => {
+      const status = this.profile()?.studentStatus;
+      untracked(() => {
+        if (status && status !== this.verification()?.studentStatus) {
+          void firstValueFrom(this.api.studentVerification()).then((v) => this.verification.set(v)).catch(() => undefined);
+        }
+      });
+    });
     // Pré-remplit le formulaire quand le profil arrive.
     effect(() => {
       const p = this.profile();
@@ -120,10 +139,12 @@ export class ProfilPage {
       this.toast.error('Fichier trop lourd (5 Mo maximum).');
       return;
     }
+    this.notifs.askPermission();
     this.uploading.set(true);
     try {
       await firstValueFrom(this.api.submitStudentProof(file));
-      this.toast.show('Justificatif envoyé. On te valide vite !');
+      this.toast.show('Justificatif envoyé ! Validation automatique dans 1 minute.');
+      this.notifs.poke();
       await this.session.refresh();
       this.verification.set(await firstValueFrom(this.api.studentVerification()).catch(() => null));
     } catch (e) {
@@ -133,13 +154,10 @@ export class ProfilPage {
     }
   }
 
-  premium(): void {
-    this.toast.show('Le paiement arrive bientôt. En attendant, un admin peut activer ton Pass.', 'ok', 4000);
-  }
-
   async logout(): Promise<void> {
+    this.session.error.set(null);
     await this.session.auth.signOut();
     this.toast.show('À bientôt !');
-    void this.router.navigate(['/']);
+    void this.router.navigate(['/connexion']);
   }
 }

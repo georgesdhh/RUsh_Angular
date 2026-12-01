@@ -14,7 +14,7 @@ Front ──(lecture publique + Realtime place_crowd_status)──► Supabase
 ```
 
 - `SupabaseAuthGuard` (global) vérifie le JWT et charge le profil ; `@Public()` ouvre une route, `@Roles()` et `@VerifiedStudent()` la restreignent.
-- Les règles sensibles (anti-spam, distance, points, codes promo) sont dans des **fonctions SQL atomiques** (`supabase/migrations/…_functions.sql`), appelées en RPC.
+- Les règles sensibles (anti-spam, distance, points, codes promo) sont dans des **fonctions SQL atomiques** (`supabase/migrations/functions.sql`), appelées en RPC.
 - Les RLS ferment toutes les écritures directes depuis le front ; le code promo n'est lisible que via `POST /api/offers/:id/redeem`.
 
 ```
@@ -41,10 +41,10 @@ npm run start:dev
 
 Dans l'ordre, via le SQL Editor de Supabase (ou `supabase db push` avec la CLI) :
 
-1. `supabase/migrations/20261125000001_init_schema.sql`
-2. `supabase/migrations/20261125000002_functions.sql`
-3. `supabase/migrations/20261125000003_rls.sql`
-4. `supabase/migrations/20261125000004_storage.sql`
+1. `supabase/migrations/init_schema.sql`
+2. `supabase/migrations/functions.sql`
+3. `supabase/migrations/rls.sql`
+4. `supabase/migrations/storage.sql`
 5. `supabase/seed.sql` (données de démo, optionnel)
 
 Dans Supabase > Authentication, garder **Confirm email** activé (sinon on pourrait s'inscrire avec l'email universitaire de quelqu'un d'autre et être vérifié automatiquement).

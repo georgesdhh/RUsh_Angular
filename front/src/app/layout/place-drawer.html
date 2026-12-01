@@ -6,27 +6,74 @@
       <p class="w-error" style="margin-top: 50px">{{ err }}</p>
     } @else if (place(); as p) {
       <span class="eyebrow-w">{{ kindLabel() }}</span>
-      <h2 class="w-dr-name">{{ p.name }}</h2>
+      <div class="w-dr-title">
+        <h2 class="w-dr-name">{{ p.name }}</h2>
+        <button type="button" class="w-fav" [class.on]="favorites.has(p.id)" (click)="favorites.toggle(p.id, p.name)"
+          [attr.aria-pressed]="favorites.has(p.id)" [attr.aria-label]="favorites.has(p.id) ? 'Retirer des favoris' : 'Ajouter aux favoris'"
+          [title]="favorites.has(p.id) ? 'Retirer des favoris' : 'Ajouter aux favoris (alerte en cas de grève ou fermeture)'">
+          <rh-icon [name]="favorites.has(p.id) ? 'star' : 'star-o'" [size]="20" />
+        </button>
+      </div>
       <p class="w-dr-addr">
         <rh-icon name="pin" [size]="13" /> {{ p.address }}
         @if (p.isOpen === true) { · <span style="color: #22b463">Ouvert</span> }
         @if (p.isOpen === false) { · <span>Fermé</span> }
+        @if (!hasCrowd() || allDay()) {
+          @if (todayHours()?.length) { · Aujourd’hui {{ todayLabel() }} }
+        } @else if (serviceHoursLabel()) { · {{ service() === 'midi' ? 'Midi' : 'Soir' }} {{ serviceHoursLabel() }} }
       </p>
 
-      @if (current(); as c) {
+      @if (alert(); as a) {
+        <div class="w-alert" [class.confirmed]="a.confirmed" role="status">
+          <span aria-hidden="true">{{ a.category === 'strike' ? '✊' : '🚫' }}</span>
+          <div>
+            <b>{{ alertLabel() }}</b>
+            <small>Renseigne-toi avant de te déplacer.</small>
+          </div>
+        </div>
+      }
+
+      @if (hasCrowd() && current(); as c) {
         <div class="w-dr-now">
           <div>
-            <b>{{ c.waitMinutes !== null ? '~' + c.waitMinutes + ' min' : 'Pas de données' }}</b>
-            <span>{{ c.waitMinutes !== null ? 'd’attente maintenant' : 'personne n’a signalé depuis 45 min' }}</span>
+            <b>{{ p.isOpen === false ? 'Fermé' : c.waitMinutes !== null ? '~' + c.waitMinutes + ' min' : 'Pas de données' }}</b>
+            <span>{{ p.isOpen === false ? 'pas d’affluence en dehors des horaires' : c.waitMinutes !== null ? 'd’attente maintenant' : 'personne n’a signalé depuis 30 min' }}</span>
           </div>
           <rh-crowd-pill [level]="c.level" [pulse]="true" />
         </div>
       }
 
-      @if (p.kind === 'ru' || p.kind === 'cafet' || (crowd()?.curve?.length ?? 0) > 0) {
-        <h4 class="w-dr-h">Affluence aujourd’hui</h4>
+      <h4 class="w-dr-h">Y aller <span class="w-dr-from">{{ fromLabel() }}</span></h4>
+      <div class="w-go">
+        @if (travel(); as t) {
+          <div class="w-go-item"><span>🚶</span><b>{{ dur(t.walkMinutes) }}</b><small>{{ t.walkMeters >= 1000 ? (t.walkMeters / 1000).toFixed(1).replace('.', ',') + ' km' : t.walkMeters + ' m' }} à pied</small></div>
+          @if (t.bikeMinutes !== null) { <div class="w-go-item"><span>🚲</span><b>{{ dur(t.bikeMinutes) }}</b><small>à vélo</small></div> }
+        } @else {
+          <div class="w-go-item"><span>🚶</span><b>…</b><small>calcul de l’itinéraire</small></div>
+        }
+        @if (links(); as l) {
+          <a class="w-go-item link" [href]="l.transit" target="_blank" rel="noopener"><span>🚇</span><b>Transports</b><small>Google Maps ↗</small></a>
+        }
+      </div>
+      @if (travel()?.source === 'valhalla') { <p class="w-hint" style="margin-top: 6px">Itinéraire réel dans les rues (OpenStreetMap). Transports en commun : horaires en temps réel via Google Maps.</p> }
+
+      @if (hasCrowd()) {
+        <h4 class="w-dr-h">Affluence {{ allDay() ? 'aujourd’hui' : service() === 'midi' ? 'ce midi' : 'ce soir' }}
+          @if (serviceHoursLabel()) { <span class="w-dr-from">{{ serviceHoursLabel() }}</span> }
+        </h4>
+        @if (bothServices() && todayHours()?.length !== 0) {
+          <div class="w-seg sm" style="margin: 2px 0 10px">
+            <button type="button" [class.on]="service() === 'midi'" (click)="service.set('midi')">☀️ Midi</button>
+            <button type="button" [class.on]="service() === 'soir'" (click)="service.set('soir')">🌙 Soir</button>
+          </div>
+        }
+        @if (todayHours()?.length === 0) {
+          <p class="w-fc-tip">Fermé aujourd’hui. Regarde les horaires ci-dessous.</p>
+        } @else if (serviceHours()?.length === 0) {
+          <p class="w-fc-tip">Pas de service {{ service() === 'midi' ? 'le midi' : 'le soir' }} aujourd’hui.</p>
+        } @else {
         <div class="w-fc">
-          @for (b of bars(); track b.slot) {
+          @for (b of bars(); track b.key) {
             <div class="w-fc-col" [class.now]="b.now">
               <div class="w-fc-bar">
                 <i [style.height.%]="b.occupancy ?? 0" [style.background]="barColor(b.occupancy)" [style.opacity]="b.past ? 0.35 : 1"></i>
@@ -40,37 +87,89 @@
         } @else if (!crowd()?.curve?.length) {
           <p class="w-fc-tip">Pas encore assez de signalements pour une prévision.</p>
         }
+        }
       }
 
-      @if (p.todayMenu; as m) {
-        <h4 class="w-dr-h">Menu du jour</h4>
-        <div class="rh-menu-in">
-          @if (m.starter) { <div class="rh-menu-row"><span class="rh-menu-k">Entrée</span><span>{{ m.starter }}</span></div> }
-          @if (m.main) { <div class="rh-menu-row"><span class="rh-menu-k">Plat</span><span class="rh-menu-plat">{{ m.main }}</span></div> }
-          @if (m.dessert) { <div class="rh-menu-row"><span class="rh-menu-k">Dessert</span><span>{{ m.dessert }}</span></div> }
+      @if (shownMenu(); as m) {
+        <h4 class="w-dr-h">{{ menuDays().length > 1 ? 'Menus' : shownDay()?.isToday ? 'Menu du jour' : 'Menu ' + shownDay()?.label }} @if (m.source === 'crous') { <span class="w-dr-from">source CROUS</span> }</h4>
+        @if (menuDays().length > 1) {
+          <div class="w-days" role="tablist" aria-label="Jour du menu">
+            @for (d of menuDays(); track d.date) {
+              <button type="button" role="tab" [attr.aria-selected]="shownDay()?.date === d.date" [class.on]="shownDay()?.date === d.date" (click)="pickDay(d.date)">{{ d.label }}</button>
+            }
+          </div>
+        }
+        @if (!menuDays()[0]?.isToday) {
+          <p class="w-hint" style="margin: 0 0 10px">Pas de menu publié aujourd’hui. Voici les prochains.</p>
+        }
+        @if ((m.services?.length ?? 0) > 1) {
+          <div class="w-seg sm" style="margin: 2px 0 12px">
+            @for (s of m.services!; track s.service) {
+              <button type="button" [class.on]="menuService() === s.service" (click)="menuPick.set(s.service)">{{ serviceLabels[s.service] }}</button>
+            }
+          </div>
+        }
+        <div class="rh-menu">
+          @for (sec of menuSections(); track sec.title) {
+            <section class="rh-menu-sec" [class.main]="sec.main">
+              <h5 class="rh-menu-t">
+                <span class="rh-menu-ico" aria-hidden="true">{{ sec.icon }}</span>{{ sec.title }}
+                @if (sec.points) { <span class="rh-menu-pts">{{ sec.points }}</span> }
+                @if (sec.items.length > 1) { <span class="rh-menu-n">{{ sec.items.length }} choix</span> }
+              </h5>
+              <ul class="rh-menu-list">
+                @for (it of (expanded().has(sec.title) ? sec.items : sec.items.slice(0, MENU_PREVIEW)); track $index) {
+                  <li>
+                    <span class="rh-menu-name">{{ it.name }}</span>
+                    @if (it.veggie) { <span class="rh-menu-tag veg" title="Végétarien">🌱 végé</span> }
+                    @if (it.points) { <span class="rh-menu-pts">{{ it.points }}</span> }
+                  </li>
+                }
+              </ul>
+              @if (sec.items.length > MENU_PREVIEW) {
+                <button class="rh-menu-more" type="button" (click)="toggleSection(sec.title)">
+                  {{ expanded().has(sec.title) ? 'Réduire' : sec.items.length - MENU_PREVIEW === 1 ? 'Voir l’autre choix' : 'Voir les ' + (sec.items.length - MENU_PREVIEW) + ' autres' }}
+                </button>
+              }
+            </section>
+          }
         </div>
+        @if (m.source === 'crous') {
+          <p class="rh-menu-note">
+            @if (menuHasPoints()) { Les « pts » sont ceux de la formule du resto U, pas des points RUsh. }
+            Menu publié par le CROUS, sous réserve de modification.
+          </p>
+        }
       } @else if (p.kind === 'ru' || p.kind === 'cafet') {
         <h4 class="w-dr-h">Menu du jour</h4>
         <p class="w-hint">Le menu d’aujourd’hui n’est pas encore publié.</p>
       }
 
+      @if (hasCrowd()) {
       <h4 class="w-dr-h">Tu y es ? Signale la file</h4>
-      <div class="w-rep">
-        @for (k of levelKeys; track k) {
-          <button class="w-rep-btn" type="button" [disabled]="reporting() !== null"
-            [style.color]="levels[k].color" [style.border-color]="levels[k].color + '55'" [style.background]="levels[k].color + '14'"
-            (click)="report(k)">
-            <rh-icon [name]="levels[k].icon" [size]="22" />
-            <span>{{ reporting() === k ? 'Envoi…' : levels[k].short }}</span>
-          </button>
-        }
-      </div>
+      @if (p.isOpen === false) {
+        <p class="w-fc-tip">🔒 Fermé en ce moment : le signalement sera possible pendant les heures d’ouverture.</p>
+      } @else if (session.isVerified()) {
+        <div class="w-rep">
+          @for (k of levelKeys; track k) {
+            <button class="w-rep-btn" type="button" [disabled]="reporting() !== null"
+              [style.color]="levels[k].color" [style.border-color]="levels[k].color + '55'" [style.background]="levels[k].color + '14'"
+              (click)="report(k)">
+              <rh-icon [name]="levels[k].icon" [size]="22" />
+              <span>{{ reporting() === k ? 'Envoi…' : levels[k].short }}</span>
+            </button>
+          }
+        </div>
+      } @else {
+        <rh-verify-gate action="signaler la file" (navigated)="closed.emit()" />
+      }
       <p class="w-dr-fresh">
         @if (current()?.updatedAt) {
-          Dernier signalement {{ fresh() }}@if (current()?.lastReporter) { par {{ current()?.lastReporter }}} ·
+          Dernier signalement {{ fresh() }}@if (current()?.lastReporter === simName) { (donnée simulée pour la démo)} @else if (current()?.lastReporter) { par {{ current()?.lastReporter }}} ·
         }
         +5 pts par signalement
       </p>
+      }
 
       @if (p.offers.length) {
         <h4 class="w-dr-h">Bons plans</h4>
@@ -84,9 +183,9 @@
       @if (p.openingHours.length) {
         <h4 class="w-dr-h">Horaires</h4>
         <div class="w-hours">
-          @for (h of p.openingHours; track $index) {
-            <span [class.today]="h.weekday === todayWeekday()">{{ weekdays[h.weekday] }}</span>
-            <span [class.today]="h.weekday === todayWeekday()">{{ h.opensAt }} – {{ h.closesAt }}</span>
+          @for (h of weekHours(); track h.label) {
+            <span [class.today]="h.today">{{ h.label }}</span>
+            <span [class.today]="h.today" [class.closed]="h.closed">{{ h.hours }}</span>
           }
         </div>
       }
@@ -119,7 +218,9 @@
       } @empty {
         <p class="w-hint">Pas encore d’avis. Le premier gagne +10 pts.</p>
       }
-      @if (!hasReviewed()) {
+      @if (!session.isVerified()) {
+        <div style="margin-top: 12px"><rh-verify-gate action="donner ton avis" [compact]="true" (navigated)="closed.emit()" /></div>
+      } @else if (!hasReviewed()) {
         <form class="w-review-form" (ngSubmit)="sendReview()">
           <div class="w-stars-in" role="radiogroup" aria-label="Ta note">
             @for (s of stars; track s) {
@@ -132,6 +233,37 @@
             {{ sendingReview() ? 'Envoi…' : 'Publier mon avis' }}
           </button>
         </form>
+      }
+
+      <h4 class="w-dr-h">Une info fausse ?</h4>
+      @if (issueOpen()) {
+        <form class="w-issue" (ngSubmit)="sendIssue()">
+          <p class="w-hint" style="margin: 0 0 10px">Qu’est-ce qui ne va pas ?</p>
+          <div class="w-issue-cats" role="radiogroup" aria-label="Type de problème">
+            @for (c of issueChoices(); track c.key) {
+              <button type="button" role="radio" [attr.aria-checked]="issueCategory() === c.key"
+                [class.on]="issueCategory() === c.key" (click)="issueCategory.set(c.key)">{{ c.label }}</button>
+            }
+          </div>
+          @if (issueCategory()) {
+            <textarea class="w-input" name="issueMessage" maxlength="500" rows="3" [placeholder]="issuePlaceholder()"
+              [ngModel]="issueMessage()" (ngModelChange)="issueMessage.set($event)"></textarea>
+          }
+          <div class="w-issue-actions">
+            <button class="w-btn" type="submit" [disabled]="!issueCategory() || sendingIssue()">
+              {{ sendingIssue() ? 'Envoi…' : 'Envoyer' }}
+            </button>
+            <button class="w-btn ghost" type="button" (click)="cancelIssue()">Annuler</button>
+          </div>
+        </form>
+      } @else if (issueSent()) {
+        <p class="w-ok">✅ Merci ! Ton signalement a été transmis, on vérifie au plus vite.</p>
+      } @else {
+        <button class="w-issue-open" type="button" (click)="openIssue()">
+          <span aria-hidden="true">⚠️</span>
+          <span><b>Signaler une erreur</b><small>Menu, horaires, fermeture exceptionnelle, grève…</small></span>
+          <span class="w-issue-chev" aria-hidden="true">›</span>
+        </button>
       }
     } @else {
       <div class="w-skel" style="margin-top: 50px; height: 60px"></div>

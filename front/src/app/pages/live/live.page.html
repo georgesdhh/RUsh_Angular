@@ -7,17 +7,15 @@
       <button type="button" (click)="togglePicker()">changer</button>
     </span>
     @if (picking()) {
-      <div class="rh-chips" style="margin-top: 12px">
-        <button class="rh-chip" type="button" (click)="useGps()">📍 Ma position</button>
-        @for (c of campuses(); track c.id) {
-          <button class="rh-chip" type="button" [class.on]="o.campusId === c.id && o.source === 'campus'" (click)="pickCampus(c.id)">
-            {{ c.name }}
-          </button>
-        }
-      </div>
+      <rh-campus-picker [currentId]="o.source === 'campus' ? o.campusId : null"
+        (picked)="pickCampus($event)" (gps)="useGps()" (closed)="picking.set(false)" />
     }
   }
 </div>
+
+@if (session.profile() && !session.isVerified()) {
+  <div style="margin-bottom: 22px"><rh-verify-gate action="signaler l’affluence et gagner des points" /></div>
+}
 
 @if (error(); as err) {
   <div class="w-empty">
@@ -31,20 +29,40 @@
   <section class="w-reco" [class.single]="!alt()">
     @if (best(); as b) {
       <div class="w-reco-main">
-        <span class="eyebrow-w">Meilleur choix maintenant</span>
+        <span class="eyebrow-w">{{ mode() === 'soir' ? '🌙 Pour ce soir' : mode() === 'midi' ? '☀️ Pour ce midi' : 'Meilleur choix maintenant' }}</span>
         <h2 class="w-reco-name">{{ b.name }}</h2>
         <div class="w-reco-stats">
-          <div><b>{{ b.crowd.waitMinutes !== null ? '~' + b.crowd.waitMinutes + ' min' : '?' }}</b><span>d’attente</span></div>
-          @if (b.walkMinutes !== null) { <div><b>{{ b.walkMinutes }} min</b><span>à pied</span></div> }
+          <div><b>{{ waitLabel(b.crowd.waitMinutes) }}</b><span>d’attente</span></div>
+          @if (travel.times()[b.id]; as t) {
+            <div><b>{{ dur(t.walkMinutes) }}</b><span>à pied</span></div>
+          } @else if (b.walkMinutes !== null) {
+            <div><b>{{ dur(b.walkMinutes) }}</b><span>à pied</span></div>
+          }
           <div><rh-crowd-pill [level]="b.crowd.level" /></div>
         </div>
         <button class="w-btn" type="button" (click)="drawer.open(b.id)">Voir le menu et l’affluence</button>
+        @if (runnersUp().length) {
+          <div class="w-top">
+            <span class="w-top-h">Sinon</span>
+            @for (r of runnersUp(); track r.id; let i = $index) {
+              <button type="button" class="w-top-item" (click)="drawer.open(r.id)">
+                <span class="w-top-n">{{ i + 2 }}</span>
+                <span class="w-top-name">{{ r.name }}</span>
+                <span class="w-top-meta">
+                  @if (r.crowd.waitMinutes !== null) { {{ r.crowd.waitMinutes <= 1 ? 'Pas d’attente' : '~' + r.crowd.waitMinutes + ' min' }} · }
+                  🚶 {{ dur(travel.times()[r.id]?.walkMinutes ?? r.walkMinutes ?? 0) }}
+                </span>
+                <rh-crowd-pill [level]="r.crowd.level" />
+              </button>
+            }
+          </div>
+        }
       </div>
     } @else {
       <div class="w-reco-main">
-        <span class="eyebrow-w">Rien à proximité</span>
-        <h2 class="w-reco-name">Aucun {{ tab() === 'ru' ? 'resto U' : 'cafèt’' }} autour</h2>
-        <p class="w-alt-s">Change de campus ou regarde les Plans B.</p>
+        <span class="eyebrow-w">{{ list().length ? 'Tout est fermé' : 'Rien à proximité' }}</span>
+        <h2 class="w-reco-name">{{ list().length ? 'Aucun ' + (tab() === 'ru' ? 'resto U' : 'cafèt’') + ' ouvert en ce moment' : 'Aucun ' + (tab() === 'ru' ? 'resto U' : 'cafèt’') + ' autour' }}</h2>
+        <p class="w-alt-s">{{ list().length ? 'Regarde les horaires dans la liste, ou passe en mode « Midi » ou « Soir ».' : 'Change de campus ou regarde les Plans B.' }}</p>
       </div>
     }
     @if (alt(); as a) {
@@ -52,7 +70,7 @@
         <span class="eyebrow-w" style="color: #fb2c36">Le RU le plus proche</span>
         <p class="w-alt-t"><b>{{ a.nearest.name }}</b> est blindé, environ {{ a.nearest.crowd.waitMinutes }} min de queue.</p>
         @if (a.partner; as p) {
-          <p class="w-alt-s">{{ p.name }} est à {{ p.walkMinutes }} min avec {{ p.bestDiscount }} pour les étudiants.</p>
+          <p class="w-alt-s">{{ p.name }} est à {{ dur(p.walkMinutes) }} avec {{ p.bestDiscount }} pour les étudiants.</p>
         }
         <a class="w-btn ghost" routerLink="/plans-b">Voir les Plans B</a>
       </div>
@@ -62,9 +80,16 @@
   <div class="w-two">
     <div>
       <div class="w-toolbar">
-        <div class="w-seg">
-          <button type="button" [class.on]="tab() === 'ru'" (click)="tab.set('ru')">Restos U</button>
-          <button type="button" [class.on]="tab() === 'cafet'" (click)="tab.set('cafet')">Cafèts</button>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <div class="w-seg">
+            <button type="button" [class.on]="tab() === 'ru'" (click)="tab.set('ru')">Restos U</button>
+            <button type="button" [class.on]="tab() === 'cafet'" (click)="tab.set('cafet')">Cafèts</button>
+          </div>
+          <div class="w-seg">
+            <button type="button" [class.on]="mode() === 'now'" (click)="mode.set('now')">Maintenant</button>
+            <button type="button" [class.on]="mode() === 'midi'" (click)="mode.set('midi')">☀️ Midi ({{ midiCount() }})</button>
+            <button type="button" [class.on]="mode() === 'soir'" (click)="mode.set('soir')">🌙 Soir ({{ soirCount() }})</button>
+          </div>
         </div>
         <div class="w-sort">
           <span>Trier par</span>
@@ -76,9 +101,11 @@
       </div>
       <div class="w-list">
         @for (p of sorted(); track p.id) {
-          <rh-place-row [place]="p" [(hover)]="hover" (open)="drawer.open($event)" />
+          <rh-place-row [place]="p" [travel]="travel.times()[p.id]" [mode]="mode()" [favorite]="favorites.set().has(p.id)" (fav)="favorites.toggle(p.id, p.name)" [(hover)]="hover" (open)="drawer.open($event)" />
         } @empty {
-          <div class="w-empty">Aucun établissement de ce type sur ce campus pour l’instant.</div>
+          <div class="w-empty">
+            {{ mode() !== 'now' ? 'Aucun ' + (tab() === 'ru' ? 'resto U' : 'cafèt’') + ' ouvert ' + (mode() === 'midi' ? 'ce midi' : 'ce soir') + ' autour de ce campus. Essaie un autre campus.' : 'Aucun établissement de ce type sur ce campus pour l’instant.' }}
+          </div>
         }
       </div>
     </div>

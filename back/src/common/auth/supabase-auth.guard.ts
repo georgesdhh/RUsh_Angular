@@ -33,11 +33,25 @@ export class SupabaseAuthGuard implements CanActivate {
     const { data, error } = await this.supabase.admin.auth.getUser(token);
     if (error || !data?.user) throw new AppException('INVALID_TOKEN');
 
-    const { data: profile } = await this.supabase.admin
+    type GuardProfile = Pick<ProfileRow, 'id' | 'role' | 'student_status' | 'premium_until' | 'campus_id'>;
+    const columns = 'id, role, student_status, premium_until, campus_id';
+    let { data: profile } = await this.supabase.admin
       .from('profiles')
-      .select('id, role, student_status, premium_until, campus_id')
+      .select(columns)
       .eq('id', data.user.id)
-      .maybeSingle<Pick<ProfileRow, 'id' | 'role' | 'student_status' | 'premium_until' | 'campus_id'>>();
+      .maybeSingle<GuardProfile>();
+    if (!profile) {
+      // Compte créé avant le trigger handle_new_user (ou trigger absent) : on crée le profil à la volée.
+      const meta = (data.user.user_metadata ?? {}) as { display_name?: string };
+      await this.supabase.admin
+        .from('profiles')
+        .upsert({ id: data.user.id, display_name: meta.display_name?.slice(0, 60) || null }, { onConflict: 'id', ignoreDuplicates: true });
+      ({ data: profile } = await this.supabase.admin
+        .from('profiles')
+        .select(columns)
+        .eq('id', data.user.id)
+        .maybeSingle<GuardProfile>());
+    }
     if (!profile) throw new AppException('PROFILE_NOT_FOUND');
 
     const user: AuthUser = {

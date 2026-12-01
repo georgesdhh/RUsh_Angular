@@ -66,7 +66,12 @@ export class AdminService {
       query = query.or(`username.ilike.%${safe}%,display_name.ilike.%${safe}%`);
     }
     const { data, error, count } = await query.order('created_at', { ascending: false }).range(from, to).returns<ProfileRow[]>();
-    return paginate(unwrap({ data, error }).map((r) => toProfile(r)), count ?? 0, q.page, q.limit);
+    const rows = unwrap({ data, error });
+    // L'email vit dans auth.users : on le récupère pour que l'admin sache qui il gère.
+    const emails = await Promise.all(
+      rows.map(async (r) => (await this.supabase.admin.auth.admin.getUserById(r.id)).data.user?.email ?? null),
+    );
+    return paginate(rows.map((r, i) => toProfile(r, emails[i])), count ?? 0, q.page, q.limit);
   }
 
   async updateUser(admin: AuthUser, id: string, dto: AdminUpdateUserDto) {
@@ -83,7 +88,18 @@ export class AdminService {
           'PROFILE_NOT_FOUND',
         )
       : unwrapOne(await this.supabase.admin.from('profiles').select('*').eq('id', id).maybeSingle<ProfileRow>(), 'PROFILE_NOT_FOUND');
-    return toProfile(row);
+    const email = (await this.supabase.admin.auth.admin.getUserById(id)).data.user?.email ?? null;
+    return toProfile(row, email);
+  }
+
+  /** Annule les points encore en attente d'un utilisateur (faux signalements). */
+  async cancelPendingPoints(id: string) {
+    const cancelled = await this.supabase.rpc<number>('cancel_pending_points', { p_user: id });
+    const row = unwrapOne(
+      await this.supabase.admin.from('profiles').select('points, points_pending').eq('id', id).maybeSingle<{ points: number; points_pending: number }>(),
+      'PROFILE_NOT_FOUND',
+    );
+    return { cancelled, balance: row.points, pending: row.points_pending };
   }
 
   async adjustPoints(id: string, dto: AdjustPointsDto) {
@@ -124,6 +140,12 @@ export class AdminController {
   @Post(':id/points')
   adjust(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AdjustPointsDto) {
     return this.admin.adjustPoints(id, dto);
+  }
+
+  /** Annule tous les points en attente (signalements des dernières 24 h) d'un utilisateur. */
+  @Post(':id/points/cancel-pending')
+  cancelPending(@Param('id', ParseUUIDPipe) id: string) {
+    return this.admin.cancelPendingPoints(id);
   }
 }
 

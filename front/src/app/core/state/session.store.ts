@@ -1,5 +1,6 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
+import { errorCode, errorMessage } from '../api/api-error';
 import { RushApiService } from '../api/rush-api.service';
 import type { Profile } from '../api/rush-api.types';
 import { AuthService } from '../auth/auth.service';
@@ -20,6 +21,7 @@ export class SessionStore {
     return p?.displayName || p?.username || this.auth.email()?.split('@')[0] || 'Étudiant';
   });
   readonly initial = computed(() => this.displayName().charAt(0).toUpperCase());
+  readonly isAdmin = computed(() => this.profile()?.role === 'admin');
   readonly isVerified = computed(() => {
     const p = this.profile();
     return !!p && (p.studentStatus === 'verified' || p.role === 'admin');
@@ -44,8 +46,15 @@ export class SessionStore {
       this.profile.set(p);
       this.error.set(null);
       return p;
-    } catch {
-      this.error.set('Profil indisponible');
+    } catch (e) {
+      const code = errorCode(e);
+      if (code === 'INVALID_TOKEN' || code === 'AUTH_REQUIRED' || code === 'PROFILE_NOT_FOUND') {
+        // Session locale périmée (token révoqué, compte supprimé…) : on la vide pour pouvoir se reconnecter.
+        await this.auth.signOut().catch(() => undefined);
+        this.error.set('Ta session a expiré, reconnecte-toi.');
+      } else {
+        this.error.set(errorMessage(e, 'Profil indisponible.'));
+      }
       return null;
     } finally {
       this.loading.set(false);
@@ -56,5 +65,11 @@ export class SessionStore {
   addPoints(n: number): void {
     if (!n) return;
     this.profile.update((p) => (p ? { ...p, points: p.points + n } : p));
+  }
+
+  /** Points gagnés mais pas encore dépensables (signalement d'affluence). */
+  addPendingPoints(n: number): void {
+    if (!n) return;
+    this.profile.update((p) => (p ? { ...p, pointsPending: (p.pointsPending ?? 0) + n } : p));
   }
 }

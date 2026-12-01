@@ -4,6 +4,7 @@ import { paginate } from '../common/dto/pagination.dto';
 import { AppException } from '../common/errors/app.exception';
 import { unwrap, unwrapOne } from '../common/errors/supabase-error.mapper';
 import { validateUpload } from '../common/utils/file-validation';
+import { HoursRow, hasEvening, parisNow, rangesFor, toHHMM } from '../common/utils/hours';
 import type { UploadedFileLike } from '../common/utils/file-validation';
 import { BUCKETS, SupabaseService } from '../supabase/supabase.service';
 import { CreatePlaceDto, PhotoUploadDto, SetOpeningHoursDto, UpdatePlaceDto, UpsertMenuDto } from './dto/place-write.dto';
@@ -11,8 +12,32 @@ import { SearchPlacesDto, SuggestionsQueryDto } from './dto/search-places.dto';
 import { crowdSnapshot, PlaceSummary, SearchPlaceRow, toPlaceSummary } from './place.mapper';
 
 export type PlaceSummaryWithMenu = PlaceSummary & {
-  todayMenu: { date: string; starter: string | null; main: string | null; dessert: string | null } | null;
+  hoursToday: { opensAt: string; closesAt: string }[];
+  openEvening: boolean;
+  todayMenu: { date: string; starter: string | null; main: string | null; dessert: string | null; source: string } | null;
 };
+
+/** Date YYYY-MM-DD décalée de n jours (calcul en UTC : pas de souci de changement d'heure). */
+export const addDays = (date: string, n: number) => {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+/** Nombre de jours de menus renvoyés sur la fiche (aujourd'hui compris). */
+const MENU_DAYS = 7;
+
+/** Menu complet d'un service (matin / midi / soir), tel qu'importé du CROUS. */
+export type MenuServices = { service: 'matin' | 'midi' | 'soir'; sections: { title: string; items: string[] }[] }[];
+type MenuDetailRow = { menu_date: string; starter: string | null; main: string | null; dessert: string | null; services: MenuServices | null; source: string };
+const toMenu = (m: MenuDetailRow) => ({
+  date: m.menu_date,
+  starter: m.starter,
+  main: m.main,
+  dessert: m.dessert,
+  /** Menu détaillé par service (null pour un menu saisi à la main : seulement entrée / plat / dessert). */
+  services: m.services,
+  source: m.source,
+});
 import { buildSuggestions } from './suggestions';
 
 export interface PlaceRow {
@@ -137,24 +162,32 @@ export class PlacesService {
     if (!list.length) return [];
     const ids = list.map((p) => p.id);
     const db = this.supabase.admin;
-    const [menus, statuses] = await Promise.all([
-      db.from('menus').select('place_id, starter, main, dessert').in('place_id', ids).eq('menu_date', parisToday()),
+    const now = parisNow();
+    const [menus, statuses, hours] = await Promise.all([
+      db.from('menus').select('place_id, starter, main, dessert, source').in('place_id', ids).eq('menu_date', parisToday()),
       db.from('place_crowd_status').select('place_id, last_reporter, report_count').in('place_id', ids),
+      db.from('place_opening_hours').select('place_id, weekday, opens_at, closes_at').in('place_id', ids).eq('weekday', now.weekday),
     ]);
-    type MenuRow = { place_id: string; starter: string | null; main: string | null; dessert: string | null };
+    const hoursBy = new Map<string, HoursRow[]>();
+    for (const h of (unwrap(hours) as HoursRow[]) ?? []) hoursBy.set(h.place_id, [...(hoursBy.get(h.place_id) ?? []), h]);
+    type MenuRow = { place_id: string; starter: string | null; main: string | null; dessert: string | null; source: string };
     type StatusRow = { place_id: string; last_reporter: string | null; report_count: number };
     const menuBy = new Map((unwrap(menus) as MenuRow[]).map((m) => [m.place_id, m]));
     const statusBy = new Map((unwrap(statuses) as StatusRow[]).map((s) => [s.place_id, s]));
     return list.map((p) => {
       const m = menuBy.get(p.id);
       const st = statusBy.get(p.id);
+      const ranges = rangesFor(hoursBy.get(p.id) ?? [], now.weekday);
       return {
         ...p,
+        /** Plages d'ouverture d'aujourd'hui ([] = fermé aujourd'hui ; horaires inconnus si isOpen === null). */
+        hoursToday: ranges.map(([o, c]) => ({ opensAt: toHHMM(o), closesAt: toHHMM(c) })),
+        openEvening: hasEvening(ranges),
         crowd:
           p.crowd.occupancy === null
             ? p.crowd
             : { ...p.crowd, lastReporter: st?.last_reporter ?? null, reportCount: st?.report_count ?? 0 },
-        todayMenu: m ? { date: parisToday(), starter: m.starter, main: m.main, dessert: m.dessert } : null,
+        todayMenu: m ? { date: parisToday(), starter: m.starter, main: m.main, dessert: m.dessert, source: m.source } : null,
       };
     });
   }
@@ -175,7 +208,14 @@ export class PlacesService {
     const [hours, photos, menu, crowd, rating, offers, isOpen] = await Promise.all([
       db.from('place_opening_hours').select('weekday, opens_at, closes_at').eq('place_id', id).order('weekday').order('opens_at'),
       db.from('place_photos').select('id, storage_path, caption, position').eq('place_id', id).order('position'),
-      db.from('menus').select('menu_date, starter, main, dessert').eq('place_id', id).eq('menu_date', parisToday()).maybeSingle(),
+      db
+        .from('menus')
+        .select('menu_date, starter, main, dessert, services, source')
+        .eq('place_id', id)
+        .gte('menu_date', parisToday())
+        .lt('menu_date', addDays(parisToday(), MENU_DAYS))
+        .order('menu_date')
+        .returns<MenuDetailRow[]>(),
       this.supabase.rpc<CrowdRow[]>('compute_place_crowd', { p_place: id, p_window_minutes: 30 }),
       this.supabase.rpc<{ average: number | null; count: number; distribution: Record<string, number> }[]>(
         'place_rating_summary',
@@ -191,7 +231,7 @@ export class PlacesService {
       this.supabase.rpc<boolean | null>('is_place_open', { p_place: id }),
     ]);
 
-    const c = crowd[0];
+    const c = isOpen === false ? undefined : crowd[0]; // fermé : pas d’affluence en direct
     const r = rating[0];
     return {
       id: place.id,
@@ -219,11 +259,9 @@ export class PlacesService {
         caption: p.caption,
         position: p.position,
       })),
-      todayMenu: unwrap(menu)
-        ? (({ menu_date, starter, main, dessert }) => ({ date: menu_date, starter, main, dessert }))(
-            unwrap(menu) as { menu_date: string; starter: string | null; main: string | null; dessert: string | null },
-          )
-        : null,
+      todayMenu: ((m?: MenuDetailRow) => (m ? toMenu(m) : null))(unwrap(menu).find((m) => m.menu_date === parisToday())),
+      /** Menus publiés d'aujourd'hui à J+6 (jours sans menu absents). */
+      menus: unwrap(menu).map(toMenu),
       crowd: crowdSnapshot(c?.occupancy ?? null, c?.wait_minutes ?? null, c?.last_report_at ?? null, {
         reportCount: c?.report_count ?? 0,
         lastReporter: c?.last_reporter ?? null,
@@ -294,13 +332,14 @@ export class PlacesService {
       await this.supabase.admin
         .from('menus')
         .upsert(
-          { place_id: id, menu_date: date, starter: dto.starter ?? null, main: dto.main ?? null, dessert: dto.dessert ?? null },
+          // Saisi à la main : prioritaire, jamais écrasé par l'import CROUS.
+          { place_id: id, menu_date: date, starter: dto.starter ?? null, main: dto.main ?? null, dessert: dto.dessert ?? null, services: null, source: 'manual' },
           { onConflict: 'place_id,menu_date' },
         )
-        .select('menu_date, starter, main, dessert')
-        .single<{ menu_date: string; starter: string | null; main: string | null; dessert: string | null }>(),
+        .select('menu_date, starter, main, dessert, services, source')
+        .single<MenuDetailRow>(),
     );
-    return { date: row.menu_date, starter: row.starter, main: row.main, dessert: row.dessert };
+    return toMenu(row);
   }
 
   async addPhoto(user: AuthUser, id: string, file: UploadedFileLike | undefined, dto: PhotoUploadDto) {

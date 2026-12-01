@@ -63,7 +63,7 @@ export class EnvironmentVariables {
   @IsInt()
   @Min(50)
   @Max(5000)
-  CROWD_MAX_DISTANCE_M = 500;
+  CROWD_MAX_DISTANCE_M = 200;
 
   @Type(() => Number)
   @IsInt()
@@ -75,6 +75,25 @@ export class EnvironmentVariables {
   @Min(0)
   POINTS_CROWD_REPORT = 5;
 
+  /** Anti-triche : nombre de signalements qui rapportent des points par jour. */
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  CROWD_REWARDED_PER_DAY = 5;
+
+  /** Anti-triche : vitesse max crédible entre deux lieux signalés (km/h, transports compris). */
+  @Type(() => Number)
+  @IsInt()
+  @Min(5)
+  CROWD_MAX_SPEED_KMH = 40;
+
+  /** Anti-triche : délai avant que les points d'un signalement soient dépensables (0 = immédiat). */
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(168)
+  POINTS_PENDING_HOURS = 24;
+
   @Type(() => Number)
   @IsInt()
   @Min(0)
@@ -84,6 +103,26 @@ export class EnvironmentVariables {
   @IsInt()
   @Min(0)
   POINTS_OFFER_REDEEMED = 2;
+
+  /** Validation automatique des justificatifs étudiants après N secondes (0 = désactivée, validation manuelle). */
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  STUDENT_AUTO_VERIFY_SECONDS = 60;
+
+  /** DÉMO : signalements d'affluence fictifs (compte « Simulation RUsh ») toutes les 5 min. Jamais en production. */
+  @Transform(toBool)
+  @IsBoolean()
+  CROWD_SIMULATION = false;
+
+  /** Import automatique des menus depuis le flux public du CROUS (au démarrage puis toutes les 6 h). */
+  @Transform(toBool)
+  @IsBoolean()
+  CROUS_MENUS_IMPORT = true;
+
+  /** CROUS régionaux à importer (séparés par des virgules). */
+  @IsString()
+  CROUS_FEEDS = 'paris,versailles,creteil';
 }
 
 export function validateEnv(config: Record<string, unknown>): EnvironmentVariables {

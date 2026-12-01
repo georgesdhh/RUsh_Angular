@@ -1,0 +1,28 @@
+# Render (https://render.com) : « New > Blueprint » puis choisir ce dépôt.
+# Les secrets (sync: false) sont demandés à la création, jamais écrits ici.
+services:
+  - type: web
+    name: rush
+    runtime: docker
+    plan: free
+    region: frankfurt
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      # L'URL publique du site (ex. https://rush.onrender.com), pour CORS
+      - key: FRONT_URL
+        sync: false
+      - key: TRUST_PROXY
+        value: "true"
+      - key: CROWD_REQUIRE_LOCATION
+        value: "true"
+      # Mettre "true" uniquement pour une démo : affluence fictive + bandeau « Mode démo »
+      - key: CROWD_SIMULATION
+        value: "false"
+      - key: CROUS_MENUS_IMPORT
+        value: "true"

@@ -8,7 +8,12 @@ import { CurrentUser, Public, VerifiedStudent } from '../common/auth/decorators'
 import type { CrowdLevel } from '../common/utils/transforms';
 import type { EnvironmentVariables } from '../config/env.validation';
 import { crowdSnapshot } from '../places/place.mapper';
+import { HoursRow, inRanges, parisNow, rangesFor, toHHMM, toMinutes } from '../common/utils/hours';
+import { AppException } from '../common/errors/app.exception';
 import { SupabaseService } from '../supabase/supabase.service';
+
+/** Types de lieux dont on suit l'affluence. */
+const CROWD_KINDS = ['ru', 'cafet'];
 
 const LEVEL_TO_INT: Record<CrowdLevel, number> = { green: 1, orange: 2, red: 3 };
 
@@ -44,9 +49,15 @@ export class CrowdQueryDto {
   weekday?: number;
 }
 
+/** Pourquoi un signalement accepté ne rapporte pas de points (anti-triche). */
+export type NoPointsReason = 'impossible_travel' | 'already_rewarded_service' | 'daily_report_limit' | 'daily_cap';
+
 interface SubmitResult {
   report_id: string;
   points_awarded: number;
+  points_pending: boolean;
+  available_at: string | null;
+  no_points_reason: NoPointsReason | null;
   crowd: {
     occupancy: number | null;
     level: string | null;
@@ -65,6 +76,13 @@ export class CrowdService {
   ) {}
 
   async report(user: AuthUser, placeId: string, dto: CreateCrowdReportDto) {
+    // Affluence réservée aux restos U et cafèts (pas les Plans B : données trop éparses, triche facile).
+    const { data: place } = await this.supabase.admin.from('places').select('kind').eq('id', placeId).maybeSingle<{ kind: string }>();
+    if (!place) throw new AppException('PLACE_NOT_FOUND');
+    if (!CROWD_KINDS.includes(place.kind)) throw new AppException('CROWD_NOT_AVAILABLE');
+    // Pas de signalement sur un lieu fermé (null = horaires inconnus : on laisse passer).
+    const open = await this.supabase.rpc<boolean | null>('is_place_open', { p_place: placeId });
+    if (open === false) throw new AppException('PLACE_CLOSED');
     const res = await this.supabase.rpc<SubmitResult>('submit_crowd_report', {
       p_user: user.id,
       p_place: placeId,
@@ -76,10 +94,19 @@ export class CrowdService {
       p_max_distance_m: this.config.get('CROWD_MAX_DISTANCE_M', { infer: true }),
       p_cooldown_minutes: this.config.get('CROWD_COOLDOWN_MINUTES', { infer: true }),
       p_points: this.config.get('POINTS_CROWD_REPORT', { infer: true }),
+      p_rewarded_per_day: this.config.get('CROWD_REWARDED_PER_DAY', { infer: true }),
+      p_max_speed_kmh: this.config.get('CROWD_MAX_SPEED_KMH', { infer: true }),
+      p_pending_hours: this.config.get('POINTS_PENDING_HOURS', { infer: true }),
+      // Compte de confiance (admin) : pas de contrôle de position, pour les démos.
+      p_trusted: user.role === 'admin',
     });
     return {
       reportId: res.report_id,
       pointsAwarded: res.points_awarded,
+      /** true : les points sont en attente jusqu'à `pointsAvailableAt` (pas encore dépensables). */
+      pointsPending: res.points_pending,
+      pointsAvailableAt: res.available_at,
+      noPointsReason: res.no_points_reason,
       crowd: crowdSnapshot(res.crowd.occupancy, res.crowd.wait_minutes, res.crowd.last_report_at, {
         reportCount: res.crowd.report_count,
         lastReporter: res.crowd.last_reporter,
@@ -96,16 +123,27 @@ export class CrowdService {
         p_weeks: 4,
       }),
     ]);
-    const c = current[0];
-    const points = curve.map((p) => ({ slot: p.slot.slice(0, 5), occupancy: p.occupancy, samples: p.samples }));
+    const isOpen = weekday ? null : await this.supabase.rpc<boolean | null>('is_place_open', { p_place: placeId });
+    // Lieu fermé : pas d'affluence « en direct » (seulement la courbe des heures d'ouverture).
+    const c = isOpen === false ? undefined : current[0];
+    const { data: hoursData } = await this.supabase.admin
+      .from('place_opening_hours')
+      .select('place_id, weekday, opens_at, closes_at')
+      .eq('place_id', placeId)
+      .returns<HoursRow[]>();
+    const now = parisNow();
+    const day = weekday ?? now.weekday;
+    const ranges = rangesFor(hoursData ?? [], day);
+    const known = (hoursData ?? []).length > 0;
 
-    // Prochain créneau le plus calme (aujourd'hui uniquement)
-    const nowSlot = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', hour: '2-digit', minute: '2-digit' }).format(
-      new Date(),
-    );
-    const [h, m] = nowSlot.split(':');
-    const currentSlot = `${h}:${Number(m) >= 30 ? '30' : '00'}`;
-    const upcoming = weekday ? points : points.filter((p) => p.slot >= currentSlot);
+    // Seuls les créneaux d'ouverture comptent (pas de « 1h du matin » sur un RU fermé).
+    const points = curve
+      .map((p) => ({ slot: p.slot.slice(0, 5), occupancy: p.occupancy, samples: p.samples }))
+      .filter((p) => (known ? inRanges(ranges, toMinutes(p.slot)) : toMinutes(p.slot) >= 7 * 60 && toMinutes(p.slot) < 22 * 60));
+
+    // Prochain créneau le plus calme (aujourd'hui : uniquement à venir)
+    const currentSlot = now.minutes - (now.minutes % 30);
+    const upcoming = weekday ? points : points.filter((p) => toMinutes(p.slot) >= currentSlot);
     const bestSlot = upcoming.length ? upcoming.reduce((a, b) => (b.occupancy < a.occupancy ? b : a)) : null;
 
     return {
@@ -116,6 +154,8 @@ export class CrowdService {
       }),
       curve: points,
       bestSlot,
+      /** Plages d'ouverture du jour affiché ([] si fermé, null si horaires inconnus). */
+      hours: known ? ranges.map(([o, c]) => ({ opensAt: toHHMM(o), closesAt: toHHMM(c) })) : null,
     };
   }
 }
@@ -133,8 +173,10 @@ export class CrowdController {
   }
 
   /**
-   * Signaler l'affluence (+5 pts). Étudiant vérifié, 1 signalement / lieu / 10 min,
-   * position à moins de 500 m du lieu. Erreurs : RATE_LIMITED, TOO_FAR, LOCATION_REQUIRED.
+   * Signaler l'affluence. Étudiant vérifié, position à moins de 200 m du lieu, 1 signalement / lieu / 10 min.
+   * Points (en attente 24 h) : 1 signalement payé par lieu et par service, 5 par jour, pas de déplacement
+   * impossible ; sinon le signalement est accepté avec `noPointsReason`.
+   * Erreurs : RATE_LIMITED, TOO_FAR, LOCATION_REQUIRED, PLACE_CLOSED.
    */
   @ApiBearerAuth()
   @VerifiedStudent()

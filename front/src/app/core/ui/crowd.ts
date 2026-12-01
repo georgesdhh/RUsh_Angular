@@ -25,15 +25,19 @@ export const KIND_LABELS: Record<PlaceKind, string> = {
 export const DIET_FILTERS: { id: Diet | 'tous'; label: string; emoji: string }[] = [
   { id: 'tous', label: 'Tous', emoji: '' },
   { id: 'vege', label: 'Végé', emoji: '🥬' },
-  { id: 'sansporc', label: 'Sans porc', emoji: '🚫🐷' },
-  { id: 'halal', label: 'Halal', emoji: '' },
+  { id: 'vegan', label: 'Vegan', emoji: '🌱' },
+  { id: 'halal', label: 'Halal', emoji: '🥙' },
+  { id: 'sansporc', label: 'Sans porc', emoji: '🚫' },
+  { id: 'casher', label: 'Casher', emoji: '✡️' },
+  { id: 'sans_gluten', label: 'Sans gluten', emoji: '🌾' },
 ];
 
 export const DIET_LABELS: Record<Diet, string> = {
   vege: 'Végétarien',
   vegan: 'Vegan',
-  sansporc: 'Sans porc',
   halal: 'Halal',
+  sansporc: 'Sans porc',
+  casher: 'Casher',
   sans_gluten: 'Sans gluten',
 };
 
@@ -41,3 +45,6 @@ export const WEEKDAYS = ['', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 
 
 /** Nom court pour les épingles de la carte (« RU Censier » → « Censier »). */
 export const shortName = (name: string) => name.replace(/^RU\s+/i, '').replace(/^Caf[èe]t[’']\s*/i, '');
+
+/** Nom du compte qui envoie l'affluence fictive en mode démo (back : CROWD_SIMULATION=true). */
+export const SIMULATION_REPORTER = 'Simulation RUsh';

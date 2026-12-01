@@ -14,7 +14,7 @@ export const toArray = ({ value }: { value: unknown }): unknown => {
 
 export const trim = ({ value }: { value: unknown }): unknown => (typeof value === 'string' ? value.trim() : value);
 
-export const DIETS = ['vege', 'vegan', 'sansporc', 'halal', 'sans_gluten'] as const;
+export const DIETS = ['vege', 'vegan', 'sansporc', 'halal', 'casher', 'sans_gluten'] as const;
 export type Diet = (typeof DIETS)[number];
 
 export const PLACE_KINDS = ['ru', 'cafet', 'restaurant', 'fast_food', 'coffee_shop', 'bakery'] as const;

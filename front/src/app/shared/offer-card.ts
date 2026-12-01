@@ -8,6 +8,7 @@ import { DrawerService } from '../core/state/drawer.service';
 import { RedemptionsStore } from '../core/state/redemptions.store';
 import { SessionStore } from '../core/state/session.store';
 import { ClockService, countdown } from '../core/ui/clock.service';
+import { approxDuration } from '../core/ui/duration';
 import { DIET_FILTERS } from '../core/ui/crowd';
 import { ToastService } from '../core/ui/toast.service';
 import { Icon } from './icon';
@@ -27,7 +28,7 @@ import { Icon } from './icon';
             <h3 class="rh-ru-name" (click)="openPlace()">{{ o.place?.name ?? o.title }}</h3>
             <div class="rh-fresh">
               <rh-icon name="pin" [size]="12" />
-              {{ o.walkMinutes ? 'à ' + o.walkMinutes + ' min à pied' : (o.place?.address ?? '') }}
+              {{ o.walkMinutes ? 'à ' + dur(o.walkMinutes) + ' à pied' : (o.place?.address ?? '') }}
             </div>
           </div>
           <span class="rh-off">{{ o.discountLabel }}</span>
@@ -59,6 +60,7 @@ import { Icon } from './icon';
   `,
 })
 export class OfferCard {
+  protected readonly dur = approxDuration;
   readonly offer = input.required<Offer>();
   readonly compact = input(false);
   readonly filter = input<Diet | 'tous'>('tous');

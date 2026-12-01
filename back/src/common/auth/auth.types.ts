@@ -21,6 +21,10 @@ export interface ProfileRow {
   premium_until: string | null;
   diets: string[];
   points: number;
+  /** Points gagnés depuis l'inscription (niveau, classement) ; `points` = solde dépensable. */
+  points_earned?: number;
+  /** Points en attente (pas encore dépensables). */
+  points_pending?: number;
   created_at: string;
   updated_at: string;
 }
